@@ -17,22 +17,40 @@
 <link rel="apple-touch-icon" href="icon.png">
 <style>
   :root { color-scheme: light dark; --page: #F2F3F5; --bg: #FFFFFF; --g200: #E3E4E8; --g600: #5E6168; --g900: #111111; --primary: #1E3A8A; --on: #FFFFFF; --focus: #2461E5; }
-  @media (prefers-color-scheme: dark) { :root { --page: #0B1222; --bg: #131A29; --g200: #292E3C; --g600: #A8A9AA; --g900: #EFEDE7; --primary: #EFEDE7; --on: #0B1222; --focus: #EFEDE7; } }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme=light]) { --page: #0B1222; --bg: #131A29; --g200: #292E3C; --g600: #A8A9AA; --g900: #EFEDE7; --primary: #EFEDE7; --on: #0B1222; --focus: #EFEDE7; } }
+  :root[data-theme=dark] { color-scheme: dark; --page: #0B1222; --bg: #131A29; --g200: #292E3C; --g600: #A8A9AA; --g900: #EFEDE7; --primary: #EFEDE7; --on: #0B1222; --focus: #EFEDE7; }
+  :root[data-theme=light] { color-scheme: light; }
+  /* 시계가 있는 맨 위까지 앱과 같은 색으로 칠한다 */
+  html { background: var(--tint, var(--page)); }
   * { box-sizing: border-box; margin: 0; }
   [hidden] { display: none !important; }
-  body { min-height: 100dvh; display: grid; place-items: center; padding: 24px max(16px, env(safe-area-inset-left)); background: var(--page); color: var(--g900);
+  body { min-height: 100dvh; display: grid; place-items: center; padding: 24px max(16px, env(safe-area-inset-left)); background: var(--tint, var(--page)); color: var(--g900);
     font: 400 16px/24px 'Pretendard GOV', Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif; word-break: keep-all; -webkit-font-smoothing: antialiased; }
   main { width: 100%; max-width: 360px; display: grid; gap: 16px; padding: 24px; background: var(--bg); border: 1px solid var(--g200); border-radius: 14px; }
   img { width: 56px; height: 56px; border-radius: 14px; border: 1px solid var(--g200); }
-  h1 { font-size: 20px; line-height: 28px; font-weight: 600; }
+  h1 { font-size: 20px; line-height: 28px; font-weight: 500; }
   p, li { color: var(--g600); }
-  ol { padding: 0; list-style: none; counter-reset: n; display: grid; gap: 12px; }
-  li { counter-increment: n; display: grid; grid-template-columns: 20px 1fr; }
-  li::before { content: counter(n); color: var(--g900); font-weight: 600; }
-  li b { color: var(--g900); font-weight: 600; }
-  .btn { display: grid; place-items: center; width: 100%; height: 48px; border: 0; border-radius: 10px; background: var(--primary); color: var(--on); font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  ol { padding: 0; list-style: none; counter-reset: n; display: grid; gap: 14px; }
+  li { counter-increment: n; display: grid; grid-template-columns: 24px 1fr; }
+  li small { display: block; font-size: 14px; line-height: 21px; }
+  /* 끝난 순서는 체크로 바꾸고, 지금 할 순서만 진하게 */
+  li.done { opacity: .6; }
+  li.done::before { content: "✓"; }
+  li.now, li.now small { color: var(--g900); }
+  li::before { content: counter(n); color: var(--g900); font-weight: 500; }
+  li b { color: var(--g900); font-weight: 500; }
+  .btn { display: grid; place-items: center; width: 100%; height: 48px; border: 0; border-radius: 10px; background: var(--primary); color: var(--on); font: inherit; font-weight: 500; text-decoration: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
   .link { justify-self: start; padding: 10px 0; margin: -10px 0; color: var(--g900); text-underline-offset: 3px; }
+  button.link { border: 0; background: none; font: inherit; text-decoration: underline; cursor: pointer; }
   .btn:disabled { opacity: .5; cursor: default; }
+  /* 앱을 띄우는 동안과 띄운 뒤 */
+  .in main { width: auto; padding: 0; background: none; border: 0; justify-items: center; }
+  .in main > :not(img) { display: none; }
+  .in, .ready { overflow: hidden; }
+  .ready main { display: none; }
+  iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; opacity: 0; pointer-events: none; }
+  .ready iframe { opacity: 1; pointer-events: auto; }
+  body:not(.in, .ready) iframe { display: none; }
   .btn:focus-visible, .link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 </style>
 </head>
@@ -45,63 +63,185 @@
   <a id="safari" hidden>Safari에서 열기</a>
   <button id="go" class="btn" type="button" hidden>알림 켜기</button>
   <a id="open" class="btn" hidden>MAIA Lab 열기</a>
+  <button id="back" class="link" type="button" hidden>앱으로 돌아가기</button>
 </main>
+<form id="door" method="post" target="maia" hidden><input type="hidden" name="seat"><input type="hidden" name="room"></form>
+<i id="edge" style="position:fixed;visibility:hidden;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)"></i>
 <script>
 (() => {
+  const GOOGLE = 'https://script.google.com/macros/s/', INSIDE = /^https:\/\/[\w-]+\.googleusercontent\.com$/; // 앱이 있는 곳과, 앱 화면이 말을 걸어 오는 곳
   const $ = (id) => document.getElementById(id), at = new URLSearchParams(location.search);
   const code = at.get('c') || '', api = at.get('a') || '', key = at.get('k') || '';
   const phone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const asApp = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
   const ua = navigator.userAgent, name = phone ? (/iPhone/.test(ua) ? '아이폰' : '아이패드') : /Android/.test(ua) ? '안드로이드'
     : (/Windows/.test(ua) ? '윈도우 ' : /Mac/.test(ua) ? 'Mac ' : '컴퓨터 ') + (/Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : 'Safari');
-  const kept = (() => { try { return JSON.parse(localStorage.getItem('maia-bell')) || {}; } catch (e) { return {}; } })();
+  let kept = (() => { try { return JSON.parse(localStorage.getItem('maia-bell')) || {}; } catch (e) { return {}; } })();
+  const save = () => localStorage.setItem('maia-bell', JSON.stringify(kept));
   const bytes = (t) => Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
   const text = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
-  function show(title, say, part, steps) {
+  let inside = null; // 이 페이지 안에 띄운 앱 화면
+  /** steps는 할 일의 순서. now를 주면 그 앞은 끝난 것으로 표시한다. */
+  function show(title, say, part, steps, now) {
+    document.body.className = '';
     $('title').textContent = title;
     $('say').textContent = say || '';
     $('say').hidden = !say;
-    $('go').hidden = part !== 'go';
+    $('go').hidden = part !== 'go' && part !== 'again';
+    $('go').textContent = part === 'again' ? '다시 열기' : '알림 켜기';
+    $('go').onclick = part === 'again' ? () => enter() : turnOn;
     $('open').hidden = part !== 'open';
     $('safari').hidden = true;
+    $('back').hidden = !inside;
     $('steps').hidden = !steps;
-    $('steps').replaceChildren(...(steps || []).map((s) => { const li = document.createElement('li'), span = document.createElement('span'); span.append(...s); li.append(span); return li; }));
+    $('steps').replaceChildren(...(steps || []).map((s, i) => { const li = document.createElement('li'), span = document.createElement('span'); if (now !== undefined) li.className = i < now ? 'done' : i === now ? 'now' : ''; span.append(...s); li.append(span); return li; }));
   }
   const bold = (t) => { const b = document.createElement('b'); b.textContent = t; return b; };
-  const lost = () => show('앱에서 다시 켜 주세요', 'MAIA Lab의 내 설정에서 "알림 켜기"를 누르면 돼요.');
+  const small = (t) => { const s = document.createElement('small'); s.textContent = t; return s; };
+  const known = () => /^https:\/\/script\.google\.com\//.test(kept.home || '');
+  function lost() {
+    if (known()) $('open').href = kept.home;
+    show('앱에서 다시 켜 주세요', 'MAIA Lab의 내 설정에서 "알림 켜기"를 누르면 돼요.', known() ? 'open' : '');
+  }
 
-  /** 켜졌다. 홈 화면에서 연 것이면 이 아이콘이 곧 앱이므로 바로 넘어간다. */
-  function done(fresh) {
-    if (!/^https:\/\/script\.google\.com\//.test(kept.home || '')) return lost();
+  /**
+   * 아이폰에서 할 일. 앱의 "아이폰에 앱 추가하기" 창(App.html의 askBell)과 같은 순서다.
+   * 단추 이름은 아이폰의 언어로 적는다. 예전 아이콘에서 온 사람만 첫 순서(Safari에서 열기)와 끝 순서(예전 아이콘 지우기)가 있다.
+   */
+  const moved = /^(app|old)$/.test(at.get('from') || ''), ko = /^ko/.test(navigator.language);
+  const plan = () => [
+    ...(moved ? [[bold('Safari에서 열기'), '를 눌러요', ...(at.get('from') === 'app' ? [small('안 열리면 이 창에 있는 Safari 아이콘을 눌러요')] : [])]] : []),
+    [bold(ko ? '공유' : 'Share'), '를 누르고 ', bold(ko ? '홈 화면에 추가' : 'Add to Home Screen'), ko ? '를 눌러요' : '을 눌러요', small((ko ? '공유가' : 'Share가') + ' 안 보이면 주소 옆의 점 세 개를 눌러요')],
+    ['홈 화면에 ' + (moved ? '새로 ' : '') + '생긴 ', bold('MAIA Lab'), '을 열어요'],
+    [bold('알림 켜기'), '를 누르고 ', bold(ko ? '허용' : 'Allow'), ko ? '을 눌러요' : '를 눌러요'],
+    ...(moved ? [['지금까지 쓰던 예전 아이콘은 지워요']] : []),
+  ];
+
+  // ---------- 앱 띄우기 ----------
+
+  /**
+   * 홈 화면 아이콘으로 열었으면 앱을 이 페이지 안에 띄운다. Google 주소로 넘어가면 아이폰이 위아래에 Safari 막대를 붙인다.
+   * 틀 안에는 Google 로그인이 따라오지 않으므로 이 기기의 표를 함께 보낸다(Push.gs의 openSeat_). 표가 주소에 남지 않게 POST로 보낸다.
+   */
+  let late = 0;
+  function enter(room) {
+    if (inside) { document.body.className = 'ready'; if (room) tell({ maia: 'room', id: room }); return; }
+    let frame = document.querySelector('iframe');
+    if (!frame) {
+      frame = document.createElement('iframe');
+      frame.name = 'maia';
+      frame.title = 'MAIA Lab';
+      frame.allow = 'clipboard-read; clipboard-write; autoplay; fullscreen';
+      document.body.append(frame);
+    }
+    document.body.className = 'in';
+    const door = $('door');
+    door.action = GOOGLE + kept.api + '/exec';
+    door.seat.value = kept.pass;
+    door.room.value = room || '';
+    door.submit();
+    clearTimeout(late);
+    late = setTimeout(() => { if (!inside) show('열지 못했어요', '인터넷 연결을 확인하고 다시 열어 주세요.', 'again'); }, 30000);
+  }
+  const tell = (what) => inside && inside.source.postMessage(what, inside.origin);
+  function edges() {
+    const s = getComputedStyle($('edge'));
+    tell({ maia: 'edge', top: parseFloat(s.paddingTop) || 0, bottom: parseFloat(s.paddingBottom) || 0 });
+  }
+  window.addEventListener('resize', edges);
+
+  /** 맨 위 시계 자리를 앱과 같은 색으로 칠한다. 다음에 열 때 처음부터 그 색이게 적어 둔다. */
+  function paint(look) {
+    if (!look || !/^rgb\(\d+, \d+, \d+\)$/.test(look.color) || !/^(dark|light)$/.test(look.theme)) return;
+    const root = document.documentElement;
+    root.style.setProperty('--tint', look.color);
+    root.dataset.theme = look.theme;
+    document.querySelectorAll('meta[name=theme-color]').forEach((m) => { m.content = look.color; });
+  }
+  if (asApp) paint(kept.look);
+
+  window.addEventListener('message', (e) => {
+    const said = e.data && e.data.maia;
+    if (!said || !INSIDE.test(e.origin) || !e.source || e.source.top !== window || !document.querySelector('iframe')) return;
+    if (said === 'no') { // 표를 더 쓸 수 없다. 연구원에서 빠졌거나 다른 기기에서 로그아웃했다
+      clearTimeout(late);
+      inside = null;
+      document.querySelector('iframe').remove();
+      delete kept.pass;
+      save();
+      lost();
+    }
+    if (said === 'ready') {
+      clearTimeout(late);
+      inside = { source: e.source, origin: e.origin };
+      document.body.className = 'ready';
+      edges();
+      fresh();
+    }
+    if (said === 'look') { kept.look = { color: e.data.color, theme: e.data.theme }; paint(kept.look); save(); }
+    if (said === 'bell') turnOn();
+    if (said === 'mute') { kept.endpoint = ''; save(); navigator.serviceWorker.ready.then((reg) => reg.pushManager.getSubscription()).then((sub) => sub && sub.unsubscribe()).catch(() => {}); }
+  });
+
+  /** 알림을 눌러 열었으면 어느 방인지 sw.js가 적어 두었다. */
+  async function wanted() {
+    if (!asApp || !window.caches) return '';
+    const box = await caches.open('maia'), note = await box.match('want');
+    if (!note) return '';
+    await box.delete('want');
+    const want = await note.json().catch(() => ({}));
+    return Date.now() - want.at < 60000 ? String(want.room || '') : '';
+  }
+
+  /** 기기의 알림 주소는 가끔 바뀌거나 사라진다. 앱을 띄운 뒤에 조용히 맞춘다. */
+  async function fresh() {
+    try {
+      if (!kept.endpoint || !('Notification' in window) || Notification.permission !== 'granted') return;
+      const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription();
+      if (!sub) await join();
+      else if (sub.endpoint !== kept.endpoint) await send(sub);
+    } catch (e) { /* 다음에 열 때 다시 해 본다 */ }
+  }
+
+  // ---------- 알림 켜기 ----------
+
+  /** 켜졌다. 홈 화면 아이콘이면 바로 앱으로 들어간다. */
+  function done(isNew) {
+    if (asApp) { enter(); if (isNew) tell({ maia: 'bell' }); return; }
+    if (!known()) return lost();
     $('open').href = kept.home;
-    show(fresh ? '알림을 켰어요' : '알림이 켜져 있어요', fresh ? '이제 앱을 닫아 두어도 새 메시지가 떠요.' : '', 'open');
-    if (asApp && !fresh) location.href = kept.home;
+    show(isNew ? '알림을 켰어요' : '알림이 켜져 있어요', isNew ? '이제 앱을 닫아 두어도 새 메시지가 떠요.' : '', 'open');
   }
 
   async function send(sub) {
     const j = sub.toJSON();
     const back = await fetch('https://script.google.com/macros/s/' + kept.api + '/exec', { method: 'POST', credentials: 'omit',
-      body: JSON.stringify({ ring: { code: code, pass: kept.pass, name: name, endpoint: j.endpoint, key: text(sub.getKey('p256dh')), auth: text(sub.getKey('auth')) } }) });
+      body: JSON.stringify({ ring: { code: code, pass: kept.pass, name: name, app: asApp, endpoint: j.endpoint, key: text(sub.getKey('p256dh')), auth: text(sub.getKey('auth')) } }) });
     const got = await back.json();
     if (got.error) throw new Error(got.error);
     Object.assign(kept, { pass: got.pass, home: got.home, endpoint: j.endpoint, code: code || kept.code });
-    localStorage.setItem('maia-bell', JSON.stringify(kept));
+    save();
+  }
+
+  async function join() {
+    const reg = await navigator.serviceWorker.ready, old = await reg.pushManager.getSubscription();
+    if (old && old.options.applicationServerKey && text(old.options.applicationServerKey) !== kept.key) await old.unsubscribe();
+    await send(await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(kept.key) }));
   }
 
   async function turnOn() {
     $('go').disabled = true;
     try {
-      // 물음은 누른 바로 그때 띄워야 한다. 앞에서 다른 것을 기다리면 사파리가 막는다.
+      // 물음은 누른 바로 그때 띄워야 한다. 앞에서 다른 것을 기다리면 사파리가 막는다. 앱 안에서 눌렀는데 아직 묻지 않은 기기면 이 페이지에서 한 번 더 누르게 한다.
+      if (inside && Notification.permission === 'default' && document.body.className === 'ready') return ask();
       if (await Notification.requestPermission() !== 'granted') return blocked();
-      show('켜는 중이에요');
-      const reg = await navigator.serviceWorker.ready;
-      const old = await reg.pushManager.getSubscription();
-      if (old && old.options.applicationServerKey && text(old.options.applicationServerKey) !== kept.key) await old.unsubscribe();
-      await send(await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(kept.key) }));
+      if (!inside) show('켜는 중이에요');
+      await join();
       done(true);
     } catch (e) {
-      if (e.message === 'code') lost();
+      if (inside) { enter(); tell({ maia: 'bell' }); } // 앱이 다시 확인하고 못 켰다고 알린다
+      else if (e.message === 'code') lost();
       else show('켜지 못했어요', '인터넷 연결을 확인하고 다시 눌러 주세요.', 'go');
     } finally { $('go').disabled = false; }
   }
@@ -109,7 +249,7 @@
   /** 막힌 까닭과 푸는 법은 브라우저마다 다르다. 풀면 새로고침하지 않아도 이어진다. */
   function blocked() {
     if (/ Claude\//.test(ua)) return show('이 창에서는 켤 수 없어요', 'Claude 앱 안의 브라우저는 알림을 띄우지 못해요. Safari나 Chrome에서 MAIA Lab을 열고 켜 주세요.');
-    if (phone) return show('알림이 막혀 있어요', '', '', [[bold('설정'), ' 앱을 열어요'], [bold('알림'), '에서 ', bold('MAIA Lab'), '을 찾아요'], [bold('알림 허용'), '을 켜고 여기로 돌아와요']]);
+    if (phone) return show('알림이 막혀 있어요', '', '', [[bold(ko ? '설정' : 'Settings'), ' 앱을 열어요'], [bold(ko ? '알림' : 'Notifications'), '에서 ', bold('MAIA Lab'), '을 찾아요'], [bold(ko ? '알림 허용' : 'Allow Notifications'), '을 켜고 여기로 돌아와요']]);
     if (name === 'Mac Safari') return show('Safari에서 알림이 막혀 있어요', '', '', [['화면 맨 위의 ', bold('Safari → 설정'), '을 열어요'], [bold('웹 사이트 → 알림'), '을 눌러요'], [bold(location.host), '를 ', bold('허용'), '으로 바꿔요']]);
     show((/Edge|Firefox|Chrome/.exec(name) || ['이 브라우저'])[0] + '에서 알림이 막혀 있어요', '', '', [['주소창 왼쪽의 아이콘을 눌러요'], [bold('알림'), '을 허용으로 바꿔요']]);
   }
@@ -120,21 +260,30 @@
    */
   function addFirst() {
     const inApp = at.get('from') === 'app';
-    if (inApp) show('Safari에서 열어 주세요', '이 창에서는 홈 화면에 추가할 수 없어요. 단추를 눌러도 안 열리면 이 창에 있는 Safari 아이콘을 눌러 주세요.');
-    else show('홈 화면에 추가해 주세요', '아이폰은 홈 화면에 있는 앱만 알림을 띄워요.', '', [['사파리의 ', bold('공유'), ' 단추를 눌러요'], [bold('홈 화면에 추가'), '를 눌러요'], ['새로 생긴 ', bold('MAIA Lab'), '을 열고 알림을 켜요']]);
-    $('safari').href = 'x-safari-' + location.href.replace(/&from=app\b/, '');
+    show('아이폰에 앱 추가하기', '', '', plan(), moved && !inApp ? 1 : 0);
+    $('safari').href = 'x-safari-' + location.href.replace(/&from=app\b/, '&from=old');
     $('safari').className = inApp ? 'btn' : 'link';
-    $('safari').textContent = inApp ? 'Safari에서 열기' : '"홈 화면에 추가"가 없으면 Safari에서 열기';
+    $('safari').textContent = inApp ? 'Safari에서 열기' : '"' + (ko ? '홈 화면에 추가"가' : 'Add to Home Screen"이') + ' 없으면 Safari에서 열기';
     $('safari').hidden = false;
   }
 
+  const ask = () => phone ? show('알림을 켜면 끝나요', '', 'go', plan(), moved ? 3 : 2) : show('새 메시지 알림을 켤까요?', '앱을 닫아 두어도 이 기기에 떠요.', 'go');
+
   async function start() {
-    if (/^AKfy[\w-]{40,120}$/.test(api) && /^[\w-]{80,100}$/.test(key)) Object.assign(kept, { api: api, key: key });
+    if (/^AKfy[\w-]{40,120}$/.test(api) && /^[\w-]{80,100}$/.test(key)) {
+      if (kept.pass && kept.api !== api) kept = {}; // 표는 그 표를 준 앱에만 보낸다. 남이 만든 링크로 열어도 넘어가지 않게 한다
+      Object.assign(kept, { api: api, key: key });
+    }
+    if (!asApp && at.has('room') && known()) return location.replace(kept.home + '?room=' + encodeURIComponent(at.get('room')));
     if (phone && !asApp) return addFirst();
     if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return show('이 브라우저에서는 켤 수 없어요', 'Safari, Chrome, Edge에서 열어 주세요.');
     if (!kept.api) return lost();
-    if (Notification.permission === 'denied') return blocked();
+    // 이미 켠 아이콘은 기다리지 않고 바로 앱을 띄운다.
+    if (asApp && kept.pass && (!code || kept.code === code)) enter(at.get('room') || await wanted().catch(() => ''));
+    else if (Notification.permission === 'denied') return blocked();
+    if (asApp && window.caches) caches.open('maia').then((box) => box.put('app', new Response('1'))).catch(() => {}); // 알림을 누르면 이 아이콘으로 열라는 표시(sw.js)
     const reg = await navigator.serviceWorker.register('sw.js');
+    if (document.body.className) return;
     const sub = Notification.permission === 'granted' ? await reg.pushManager.getSubscription() : null;
     if (sub && kept.pass) {
       // 다른 번호로 왔거나 기기의 알림 주소가 바뀌었으면 다시 알려 준다.
@@ -142,15 +291,19 @@
       return done();
     }
     if (!code && !kept.pass) return lost();
-    show('새 메시지 알림을 켤까요?', '앱을 닫아 두어도 이 기기에 떠요.', 'go');
+    ask();
   }
-  $('go').addEventListener('click', turnOn);
+  $('back').addEventListener('click', () => enter());
   const begin = () => start().catch(() => show('열지 못했어요', '새로고침해 주세요.'));
   begin();
   // 막아 둔 것을 설정에서 풀고 돌아오면 바로 이어 간다.
   let was = 'Notification' in window ? Notification.permission : '';
-  const look = () => { if ('Notification' in window && was === 'denied' && Notification.permission !== 'denied') begin(); was = 'Notification' in window ? Notification.permission : ''; };
+  const look = () => { if ('Notification' in window && was === 'denied' && Notification.permission !== 'denied') { if (inside) turnOn(); else begin(); } was = 'Notification' in window ? Notification.permission : ''; };
   ['focus', 'visibilitychange'].forEach((type) => window.addEventListener(type, look, true));
+  const toRoom = () => { if (!document.hidden && inside) wanted().then((room) => { if (room) enter(room); }).catch(() => {}); };
+  document.addEventListener('visibilitychange', toRoom);
+  window.addEventListener('focus', toRoom);
+  if (navigator.serviceWorker) navigator.serviceWorker.addEventListener('message', toRoom);
   if (navigator.permissions) navigator.permissions.query({ name: 'notifications' }).then((p) => { p.onchange = look; }).catch(() => {});
 })();
 </script>

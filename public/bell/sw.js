@@ -8,5 +8,16 @@ self.addEventListener('push', (e) => {
 });
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
-  if (/^https:\/\/script\.google\.com\//.test(e.notification.data)) e.waitUntil(self.clients.openWindow(e.notification.data));
+  if (/^https:\/\/script\.google\.com\//.test(e.notification.data)) e.waitUntil(openAt(e.notification.data));
 });
+
+/** 홈 화면 아이콘으로 쓰는 기기면 그 앱에서 방을 연다. Google 주소를 열면 아이폰이 위아래에 Safari 막대를 붙인다. */
+async function openAt(url) {
+  const box = await caches.open('maia');
+  if (!await box.match('app')) return self.clients.openWindow(url);
+  const room = new URL(url).searchParams.get('room') || '';
+  await box.put('want', new Response(JSON.stringify({ room: room, at: Date.now() })));
+  const here = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true }))[0];
+  if (here) try { const shown = await here.focus(); (shown || here).postMessage('want'); return; } catch (x) { /* 앞으로 가져오지 못하면 새로 연다 */ }
+  return self.clients.openWindow('./' + (room ? '?room=' + encodeURIComponent(room) : ''));
+}
