@@ -105,7 +105,14 @@
       else show('켜지 못했어요', '인터넷 연결을 확인하고 다시 눌러 주세요.', 'go');
     } finally { $('go').disabled = false; }
   }
-  const blocked = () => show('알림이 막혀 있어요', phone ? '설정 앱의 알림에서 MAIA Lab을 찾아 허용으로 바꿔 주세요.' : '이 사이트의 알림을 허용으로 바꾸고 새로고침해 주세요.');
+
+  /** 막힌 까닭과 푸는 법은 브라우저마다 다르다. 풀면 새로고침하지 않아도 이어진다. */
+  function blocked() {
+    if (/ Claude\//.test(ua)) return show('이 창에서는 켤 수 없어요', 'Claude 앱 안의 브라우저는 알림을 띄우지 못해요. Safari나 Chrome에서 MAIA Lab을 열고 켜 주세요.');
+    if (phone) return show('알림이 막혀 있어요', '', '', [[bold('설정'), ' 앱을 열어요'], [bold('알림'), '에서 ', bold('MAIA Lab'), '을 찾아요'], [bold('알림 허용'), '을 켜고 여기로 돌아와요']]);
+    if (name === 'Mac Safari') return show('Safari에서 알림이 막혀 있어요', '', '', [['화면 맨 위의 ', bold('Safari → 설정'), '을 열어요'], [bold('웹 사이트 → 알림'), '을 눌러요'], [bold(location.host), '를 ', bold('허용'), '으로 바꿔요']]);
+    show((/Edge|Firefox|Chrome/.exec(name) || ['이 브라우저'])[0] + '에서 알림이 막혀 있어요', '', '', [['주소창 왼쪽의 아이콘을 눌러요'], [bold('알림'), '을 허용으로 바꿔요']]);
+  }
 
   /**
    * 아이폰은 이 페이지를 홈 화면에 추가해야 켤 수 있다. 앱 안의 작은 창에는 그 메뉴가 없으므로 사파리로 보낸다.
@@ -126,9 +133,9 @@
     if (phone && !asApp) return addFirst();
     if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return show('이 브라우저에서는 켤 수 없어요', 'Safari, Chrome, Edge에서 열어 주세요.');
     if (!kept.api) return lost();
+    if (Notification.permission === 'denied') return blocked();
     const reg = await navigator.serviceWorker.register('sw.js');
     const sub = Notification.permission === 'granted' ? await reg.pushManager.getSubscription() : null;
-    if (Notification.permission === 'denied') return blocked();
     if (sub && kept.pass) {
       // 다른 번호로 왔거나 기기의 알림 주소가 바뀌었으면 다시 알려 준다.
       if (kept.endpoint !== sub.endpoint || (code && kept.code !== code)) try { await send(sub); } catch (e) { return e.message === 'code' ? lost() : done(); }
@@ -138,7 +145,13 @@
     show('새 메시지 알림을 켤까요?', '앱을 닫아 두어도 이 기기에 떠요.', 'go');
   }
   $('go').addEventListener('click', turnOn);
-  start().catch(() => show('열지 못했어요', '새로고침해 주세요.'));
+  const begin = () => start().catch(() => show('열지 못했어요', '새로고침해 주세요.'));
+  begin();
+  // 막아 둔 것을 설정에서 풀고 돌아오면 바로 이어 간다.
+  let was = 'Notification' in window ? Notification.permission : '';
+  const look = () => { if ('Notification' in window && was === 'denied' && Notification.permission !== 'denied') begin(); was = 'Notification' in window ? Notification.permission : ''; };
+  ['focus', 'visibilitychange'].forEach((type) => window.addEventListener(type, look, true));
+  if (navigator.permissions) navigator.permissions.query({ name: 'notifications' }).then((p) => { p.onchange = look; }).catch(() => {});
 })();
 </script>
 </body>
