@@ -6,7 +6,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
-<!-- 아이폰은 manifest가 없으면 지금 열린 주소 그대로 홈 화면에 넣는다. 주소에 붙은 번호가 있어야 하므로 일부러 두지 않았다. -->
+<!-- iOS 16.4~18은 manifest의 display가 standalone이어야 홈 화면 앱으로 열고 알림을 허용한다. start_url은 일부러 적지 않았다. 없으면 지금 열린 주소(번호 포함)가 그대로 홈 화면에 들어간다. -->
+<link rel="manifest" href="app.webmanifest">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="MAIA Lab">

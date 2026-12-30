@@ -1,0 +1,13 @@
+{
+  "name": "MAIA Lab",
+  "short_name": "MAIA Lab",
+  "lang": "ko",
+  "display": "standalone",
+  "icons": [
+    {
+      "src": "icon.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    }
+  ]
+}
