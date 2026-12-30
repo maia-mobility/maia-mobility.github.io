@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>MAIA Lab</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<!-- 아이폰은 manifest가 없으면 지금 열린 주소 그대로 홈 화면에 넣는다. 주소에 붙은 번호가 있어야 하므로 일부러 두지 않았다. -->
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="MAIA Lab">
+<meta name="theme-color" content="#F2F3F5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0B1222" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<style>
+  :root { color-scheme: light dark; --page: #F2F3F5; --bg: #FFFFFF; --g200: #E3E4E8; --g600: #5E6168; --g900: #111111; --primary: #1E3A8A; --on: #FFFFFF; --focus: #2461E5; }
+  @media (prefers-color-scheme: dark) { :root { --page: #0B1222; --bg: #131A29; --g200: #292E3C; --g600: #A8A9AA; --g900: #EFEDE7; --primary: #EFEDE7; --on: #0B1222; --focus: #EFEDE7; } }
+  * { box-sizing: border-box; margin: 0; }
+  [hidden] { display: none !important; }
+  body { min-height: 100dvh; display: grid; place-items: center; padding: 24px max(16px, env(safe-area-inset-left)); background: var(--page); color: var(--g900);
+    font: 400 16px/24px 'Pretendard GOV', Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif; word-break: keep-all; -webkit-font-smoothing: antialiased; }
+  main { width: 100%; max-width: 360px; display: grid; gap: 16px; padding: 24px; background: var(--bg); border: 1px solid var(--g200); border-radius: 14px; }
+  img { width: 56px; height: 56px; border-radius: 14px; border: 1px solid var(--g200); }
+  h1 { font-size: 20px; line-height: 28px; font-weight: 600; }
+  p, li { color: var(--g600); }
+  ol { padding: 0; list-style: none; counter-reset: n; display: grid; gap: 12px; }
+  li { counter-increment: n; display: grid; grid-template-columns: 20px 1fr; }
+  li::before { content: counter(n); color: var(--g900); font-weight: 600; }
+  li b { color: var(--g900); font-weight: 600; }
+  .btn { display: grid; place-items: center; width: 100%; height: 48px; border: 0; border-radius: 10px; background: var(--primary); color: var(--on); font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<main>
+  <img src="icon.png" alt="">
+  <h1 id="title" role="status"></h1>
+  <p id="say" hidden></p>
+  <ol id="steps" hidden></ol>
+  <button id="go" class="btn" type="button" hidden>알림 켜기</button>
+  <a id="open" class="btn" hidden>MAIA Lab 열기</a>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id), at = new URLSearchParams(location.search);
+  const code = at.get('c') || '', api = at.get('a') || '', key = at.get('k') || '';
+  const phone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const asApp = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  const ua = navigator.userAgent, name = phone ? (/iPhone/.test(ua) ? '아이폰' : '아이패드') : /Android/.test(ua) ? '안드로이드'
+    : (/Windows/.test(ua) ? '윈도우 ' : /Mac/.test(ua) ? 'Mac ' : '컴퓨터 ') + (/Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : 'Safari');
+  const kept = (() => { try { return JSON.parse(localStorage.getItem('maia-bell')) || {}; } catch (e) { return {}; } })();
+  const bytes = (t) => Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+  const text = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+  function show(title, say, part, steps) {
+    $('title').textContent = title;
+    $('say').textContent = say || '';
+    $('say').hidden = !say;
+    $('go').hidden = part !== 'go';
+    $('open').hidden = part !== 'open';
+    $('steps').hidden = !steps;
+    $('steps').replaceChildren(...(steps || []).map((s) => { const li = document.createElement('li'), span = document.createElement('span'); span.append(...s); li.append(span); return li; }));
+  }
+  const bold = (t) => { const b = document.createElement('b'); b.textContent = t; return b; };
+  const lost = () => show('앱에서 다시 켜 주세요', 'MAIA Lab의 내 설정에서 "알림 켜기"를 누르면 돼요.');
+
+  /** 켜졌다. 홈 화면에서 연 것이면 이 아이콘이 곧 앱이므로 바로 넘어간다. */
+  function done(fresh) {
+    if (!/^https:\/\/script\.google\.com\//.test(kept.home || '')) return lost();
+    $('open').href = kept.home;
+    show(fresh ? '알림을 켰어요' : '알림이 켜져 있어요', fresh ? '이제 앱을 닫아 두어도 새 메시지가 떠요.' : '', 'open');
+    if (asApp && !fresh) location.href = kept.home;
+  }
+
+  async function send(sub) {
+    const j = sub.toJSON();
+    const back = await fetch('https://script.google.com/macros/s/' + kept.api + '/exec', { method: 'POST', credentials: 'omit',
+      body: JSON.stringify({ ring: { code: code, pass: kept.pass, name: name, endpoint: j.endpoint, key: text(sub.getKey('p256dh')), auth: text(sub.getKey('auth')) } }) });
+    const got = await back.json();
+    if (got.error) throw new Error(got.error);
+    Object.assign(kept, { pass: got.pass, home: got.home, endpoint: j.endpoint, code: code || kept.code });
+    localStorage.setItem('maia-bell', JSON.stringify(kept));
+  }
+
+  async function turnOn() {
+    $('go').disabled = true;
+    try {
+      // 물음은 누른 바로 그때 띄워야 한다. 앞에서 다른 것을 기다리면 사파리가 막는다.
+      if (await Notification.requestPermission() !== 'granted') return blocked();
+      show('켜는 중이에요');
+      const reg = await navigator.serviceWorker.ready;
+      const old = await reg.pushManager.getSubscription();
+      if (old && old.options.applicationServerKey && text(old.options.applicationServerKey) !== kept.key) await old.unsubscribe();
+      await send(await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(kept.key) }));
+      done(true);
+    } catch (e) {
+      if (e.message === 'code') lost();
+      else show('켜지 못했어요', '인터넷 연결을 확인하고 다시 눌러 주세요.', 'go');
+    } finally { $('go').disabled = false; }
+  }
+  const blocked = () => show('알림이 막혀 있어요', phone ? '설정 앱의 알림에서 MAIA Lab을 찾아 허용으로 바꿔 주세요.' : '이 사이트의 알림을 허용으로 바꾸고 새로고침해 주세요.');
+
+  async function start() {
+    if (/^AKfy[\w-]{40,120}$/.test(api) && /^[\w-]{80,100}$/.test(key)) Object.assign(kept, { api: api, key: key });
+    if (phone && !asApp) return show('홈 화면에 추가해 주세요', '아이폰은 홈 화면에 있는 앱만 알림을 띄워요.', '', [['사파리의 ', bold('공유'), ' 단추를 눌러요'], [bold('홈 화면에 추가'), '를 눌러요'], ['홈 화면의 ', bold('MAIA Lab'), '을 열고 알림을 켜요']]);
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return show('이 브라우저에서는 켤 수 없어요', 'Safari, Chrome, Edge에서 열어 주세요.');
+    if (!kept.api) return lost();
+    const reg = await navigator.serviceWorker.register('sw.js');
+    const sub = Notification.permission === 'granted' ? await reg.pushManager.getSubscription() : null;
+    if (Notification.permission === 'denied') return blocked();
+    if (sub && kept.pass) {
+      // 다른 번호로 왔거나 기기의 알림 주소가 바뀌었으면 다시 알려 준다.
+      if (kept.endpoint !== sub.endpoint || (code && kept.code !== code)) try { await send(sub); } catch (e) { return e.message === 'code' ? lost() : done(); }
+      return done();
+    }
+    if (!code && !kept.pass) return lost();
+    show('새 메시지 알림을 켤까요?', '앱을 닫아 두어도 이 기기에 떠요.', 'go');
+  }
+  $('go').addEventListener('click', turnOn);
+  start().catch(() => show('열지 못했어요', '새로고침해 주세요.'));
+})();
+</script>
+</body>
+</html>
