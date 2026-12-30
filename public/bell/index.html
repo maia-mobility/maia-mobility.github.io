@@ -31,8 +31,9 @@
   li::before { content: counter(n); color: var(--g900); font-weight: 600; }
   li b { color: var(--g900); font-weight: 600; }
   .btn { display: grid; place-items: center; width: 100%; height: 48px; border: 0; border-radius: 10px; background: var(--primary); color: var(--on); font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .link { justify-self: start; padding: 10px 0; margin: -10px 0; color: var(--g900); text-underline-offset: 3px; }
   .btn:disabled { opacity: .5; cursor: default; }
-  .btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .btn:focus-visible, .link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 </style>
 </head>
 <body>
@@ -41,6 +42,7 @@
   <h1 id="title" role="status"></h1>
   <p id="say" hidden></p>
   <ol id="steps" hidden></ol>
+  <a id="safari" hidden>Safari에서 열기</a>
   <button id="go" class="btn" type="button" hidden>알림 켜기</button>
   <a id="open" class="btn" hidden>MAIA Lab 열기</a>
 </main>
@@ -62,6 +64,7 @@
     $('say').hidden = !say;
     $('go').hidden = part !== 'go';
     $('open').hidden = part !== 'open';
+    $('safari').hidden = true;
     $('steps').hidden = !steps;
     $('steps').replaceChildren(...(steps || []).map((s) => { const li = document.createElement('li'), span = document.createElement('span'); span.append(...s); li.append(span); return li; }));
   }
@@ -104,9 +107,23 @@
   }
   const blocked = () => show('알림이 막혀 있어요', phone ? '설정 앱의 알림에서 MAIA Lab을 찾아 허용으로 바꿔 주세요.' : '이 사이트의 알림을 허용으로 바꾸고 새로고침해 주세요.');
 
+  /**
+   * 아이폰은 이 페이지를 홈 화면에 추가해야 켤 수 있다. 앱 안의 작은 창에는 그 메뉴가 없으므로 사파리로 보낸다.
+   * x-safari-https는 애플이 문서로 약속한 주소가 아니라서, 안 열릴 때 누를 것도 함께 적는다.
+   */
+  function addFirst() {
+    const inApp = at.get('from') === 'app';
+    if (inApp) show('Safari에서 열어 주세요', '이 창에서는 홈 화면에 추가할 수 없어요. 단추를 눌러도 안 열리면 이 창에 있는 Safari 아이콘을 눌러 주세요.');
+    else show('홈 화면에 추가해 주세요', '아이폰은 홈 화면에 있는 앱만 알림을 띄워요.', '', [['사파리의 ', bold('공유'), ' 단추를 눌러요'], [bold('홈 화면에 추가'), '를 눌러요'], ['새로 생긴 ', bold('MAIA Lab'), '을 열고 알림을 켜요']]);
+    $('safari').href = 'x-safari-' + location.href.replace(/&from=app\b/, '');
+    $('safari').className = inApp ? 'btn' : 'link';
+    $('safari').textContent = inApp ? 'Safari에서 열기' : '"홈 화면에 추가"가 없으면 Safari에서 열기';
+    $('safari').hidden = false;
+  }
+
   async function start() {
     if (/^AKfy[\w-]{40,120}$/.test(api) && /^[\w-]{80,100}$/.test(key)) Object.assign(kept, { api: api, key: key });
-    if (phone && !asApp) return show('홈 화면에 추가해 주세요', '아이폰은 홈 화면에 있는 앱만 알림을 띄워요.', '', [['사파리의 ', bold('공유'), ' 단추를 눌러요'], [bold('홈 화면에 추가'), '를 눌러요'], ['홈 화면의 ', bold('MAIA Lab'), '을 열고 알림을 켜요']]);
+    if (phone && !asApp) return addFirst();
     if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return show('이 브라우저에서는 켤 수 없어요', 'Safari, Chrome, Edge에서 열어 주세요.');
     if (!kept.api) return lost();
     const reg = await navigator.serviceWorker.register('sw.js');
